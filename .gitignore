@@ -1,0 +1,10 @@
+results/
+data/raw/*.csv
+data/messages/*.csv
+__pycache__/
+.pytest_cache/
+# never commit study data or outputs
+data/
+runs/
+*.xlsx
+*.jsonl

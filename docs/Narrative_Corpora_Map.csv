@@ -1,0 +1,8 @@
+corpus,dictionary_corpus,survey_items,tier,static,note
+nursing_shift_notes,text_corpus_nursing_shift_notes(W),Q28,A,False,dense (all respondents)
+sbar_condition_change,text_corpus_sbar_condition_change_notes(W),Q33,A,False,dense (all respondents)
+provider_telephone_orders,text_corpus_provider_telephone_orders_notes(W),Q45,A,False,only when Q44 = Other: sparse
+advance_directive_orders,text_corpus_advance_directives_order_narrative(W),Q53,A,False,only when Q52 = Modified: sparse
+baseline_chronic_pain,text_corpus_baseline_chronic_pain_notes(W),"Q11, Q13",A,True,conditional on chronic-pain selection: sparse
+,text_corpus_cna_kiosk_bedside_comments(W),-,C,False,Q24 is a checklist; the survey has no aide free-text
+,text_corpus_therapy_notes(W),-,C,False,the survey has no therapy-note field

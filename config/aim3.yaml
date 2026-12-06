@@ -1,0 +1,125 @@
+# MINE4Ms Aim 3 - avoidable-transfer prediction transformer: preliminary results for the proposal.
+# Profiles: smoke (automated tests, synthetic fixture) | quick (sanity run on real data) | full (the study)
+#
+# PRIMARY pre-specified comparison: TX (expert taxonomy as delivered, BioClinical-ModernBERT, hindsight-masked notes, messages when linked, random
+# effects) vs S_LR (structured-only penalised logistic GLMM) in the CROSSED scheme (new facility AND new residents). Everything else is exploratory.
+
+common:
+  seed: 42
+  # --- data ---------------------------------------------------------------------------------------------------------------------
+  survey_csv: data/raw/MOQI_Qualtrics_Survey.csv
+  messages_csv: data/messages/Mediprocity_Text_Messages.csv
+  owl: data/ontology/4m_taxonomy_expert.owl
+  taxonomy_corrections: config/taxonomy_corrections.csv
+  field_map: config/field_4m_map.csv
+  facility_crosswalk: config/facility_crosswalk.csv      # only used when link_use_facility: true
+  message_columns: {}                                      # override column names of the message file, e.g. {full_name: resident_name, facility: nh}
+  structured_set: v11_plus_4m                              # v11 = the 61-feature dictionary only
+  include_q31: false                                       # Q31 'factors that contributed to the transfer' (2 What-Matters items): review before switching on
+  include_pain_fields: false                               # Q11/Q13 chronic-pain location notes
+  hindsight_mask: true                                     # strict lexicon (mine4ms_tx/hindsight.py); TX_rawNotes is the raw-notes ablation
+  msg_window_days: 7                                       # PRIMARY window: messages from T0-7 days to the day BEFORE the transfer day
+  window_compare: [14, 30, 60]                             # extra windows refitted as TX@win<w> and TXT_LR@win<w> (primary scheme, ablation repeats)
+  fuzzy_threshold: 92
+  link_use_facility: false                                 # true: facility (names/initials, crosswalk) narrows ID and name matches
+  transfer_date_tolerance_days: 2
+  # --- 4M concepts (Aim 1 NER + interim Aim 2 mapper) -------------------------------------------------------------------------------
+  ner_model_path: PLACEHOLDER/path/to/bioclinicalbert_4m_ner     # local folder of the fine-tuned BioClinicalBERT 4M recogniser
+  ner_label_map: {medication: medication, mentation: mentation, mobility: mobility, what_matters: what_matters, O: ""}   # labels of the Aim 1 checkpoint
+  ner_min_score: 0.5
+  ner_batch_size: 32                                       # texts per GPU batch for the 4M recogniser (lower it if the GPU runs out of memory)
+  allow_lexicon_standin: false                             # true only for tests / a clearly labelled stand-in run
+  mapper_encoder: sapbert                                  # span -> taxonomy node similarity (SapBERT is trained for entity linking)
+  map_threshold: 0.80
+  k_concepts: 32
+  k_msg_concepts: 16
+  # --- encoders (frozen; one note-field / message vector each) --------------------------------------------------------------------
+  primary_encoder: bioclinical_modernbert
+  compare_encoders: [clinical_modernbert, bioclinicalbert_4m]     # bioclinicalbert_4m = the Aim 1 NER checkpoint used as an embedding model
+  primary_taxonomy: original                               # control = expert taxonomy as delivered; TX_taxCorrected uses config/taxonomy_corrections.csv
+  # --- structured field tokens (design: one token per field; numerical -> linear projection, categorical -> lookup table) ----------
+  field_tokenizer: lookup                                  # onehot = one token per one-hot column (ablation TX_onehotFields)
+  field_min_count: 5                                       # categories seen < 5 times in the training fold share one 'rare' vector
+  # --- model (design figure) ------------------------------------------------------------------------------------------------------
+  model: {d_model: 256, n_heads: 8, n_domain_heads: 4, layers_early: 2, layers_late: 2, ffn_mult: 4, dropout: 0.2, attn_dropout: 0.1}
+  small_model: {d_model: 64, n_heads: 8, n_domain_heads: 4, layers_early: 1, layers_late: 1, ffn_mult: 2, dropout: 0.3, attn_dropout: 0.1}
+  train: {lr: 0.0001, weight_decay: 0.1, warmup_epochs: 3, schedule: cosine, batch_size: 64, max_epochs: 80, min_epochs: 10, patience: 10,
+          modality_dropout: 0.3, group_dropout: 0.3, n_seeds: 3, refit_full: true, pca_dim: 64, val_folds: 5, calibrate: true, device: auto}
+  # v0.4 training settings: chosen for small data and to be CHECKED on the inner validation loss with the `tune` profile (never on test AUROC)
+  # --- random effects (shared with the baselines: tau from the structured GLMM of each outer fold) --------------------------------------
+  re_levels: [facility, resident]
+  c_grid: [0.01, 0.03, 0.1, 0.3]
+  tau_grid: [0.0, 0.25, 0.5, 1.0, 1.5]
+  tau_method: em
+  # --- evaluation --------------------------------------------------------------------------------------------------------------------
+  schemes: [crossed, facility, resident, temporal]
+  primary_scheme: crossed
+  n_outer_folds: 5
+  repeats: 3
+  facility_folds: 5
+  facility_repeats: 2
+  temporal_test_fraction: 0.3
+  baselines: [S_LR, TXT_LR, S_XGB, TXT_XGB, TXT_LR_v11]
+  # previous best model (v11 / v11-RE TXT_LR architecture: logistic GLMM on structured + v11 text views) fed THE SAME DATA as the transformer:
+  # source aim3 = the transformer's hindsight-masked note fields (one corpus) + the linked pre-transfer messages of the primary window (one corpus);
+  # source v11 = the original v11 corpora (raw Q28 + Q33; `corpora` below), only to reproduce the earlier package
+  # concept_source aim3 = the 4M view is the TRANSFORMER'S concepts (Aim 1 recogniser -> expert taxonomy, assertion, confidence; notes + messages)
+  #                       as a flat vector; v11 = v11's own 34-signal similarity view (always used with source v11)
+  v11_views: {source: aim3, concept_source: aim3, corpora: [nursing_shift_notes, sbar_condition_change], views: [tfidf, embedding, concept, process], tfidf_dim: 32,
+              concept_k: 34, concept_encoder: clinical_modernbert, embedding_encoder: bioclinical_modernbert, embedding_dim: 16,
+              process_encoder: clinical_modernbert}
+  main_arms: [TX, TX_RES, TX_taxCorrected, TX__noRE]       # every scheme / repeat
+  ablation_arms: [TX_noDomainHeads, TX_randomGraph, TX_noOntologyBias, TX_noConcepts, TX_structOnly, TX_noMessages, TX_rawNotes, TX_small,
+                  TX__shuf, TX_onehotFields, ENC, WIN]                      # primary scheme, first `ablation_repeats` repeats; ENC = TX with each compare_encoders entry;
+                                                           # WIN = TX and TXT_LR with each window_compare entry
+  ablation_repeats: 1
+  learning_curve_fractions: [0.25, 0.5, 0.75, 1.0]
+  learning_curve_arms: [S_LR, TXT_LR, TXT_LR_v11, S_XGB, TX, TX_RES, TX_small, TX_noDomainHeads, TX_randomGraph, TX_noOntologyBias, TX_noConcepts,
+                        TX_structOnly, TX_rawNotes]                 # design: ablations compared on learning curves
+  explain: true
+  explain_events: 100
+  ig_steps: 32
+  bootstrap_B: 1000
+  net_benefit_thresholds: [0.1, 0.2, 0.3, 0.4, 0.5]
+  n_jobs: 4
+
+profiles:
+  full: {}
+  tune:                                                    # training-settings check: crossed repeat 0 only; read results with scripts/tune_summary.py
+    schemes: [crossed]
+    repeats: 1
+    baselines: [S_LR]
+    main_arms: [TX, TX_RES]
+    ablation_arms: [TX_structOnly]
+    learning_curve_fractions: []
+    explain: false
+  quick:
+    repeats: 1
+    schemes: [crossed]
+    main_arms: [TX]
+    ablation_arms: []
+    learning_curve_fractions: []
+    train: {n_seeds: 1, max_epochs: 40}
+    bootstrap_B: 200
+  smoke:
+    allow_synthetic: true
+    allow_lexicon_standin: true
+    primary_encoder: SYNTHETIC_HASH
+    compare_encoders: [bioclinicalbert_4m]
+    window_compare: [3, 14]
+    v11_views: {source: aim3, concept_source: aim3, corpora: [nursing_shift_notes, sbar_condition_change], views: [tfidf, embedding, concept, process], tfidf_dim: 8, concept_k: 4,
+                concept_encoder: SYNTHETIC_HASH, embedding_encoder: SYNTHETIC_HASH, embedding_dim: 4, process_encoder: SYNTHETIC_HASH}
+    mapper_encoder: SYNTHETIC_HASH
+    model: {d_model: 32, n_heads: 8, n_domain_heads: 4, layers_early: 1, layers_late: 1, ffn_mult: 2, dropout: 0.1, attn_dropout: 0.0}
+    small_model: {d_model: 16, n_heads: 4, n_domain_heads: 4, layers_early: 1, layers_late: 1, ffn_mult: 2, dropout: 0.1, attn_dropout: 0.0}
+    train: {lr: 0.002, max_epochs: 4, min_epochs: 2, patience: 2, warmup_epochs: 1, n_seeds: 1, pca_dim: 8, batch_size: 64, device: cpu}
+    n_outer_folds: 3
+    repeats: 1
+    facility_folds: 3
+    facility_repeats: 1
+    c_grid: [0.03, 0.3]
+    learning_curve_fractions: [0.5, 1.0]
+    learning_curve_arms: [S_LR, TX]
+    explain_events: 6
+    ig_steps: 4
+    bootstrap_B: 50
