@@ -101,7 +101,7 @@ Facility A to P, the de-identified labels used in the preprints.
 
 ## Citation, license and funding
 
-Please cite the preprint listed in `CITATION.cff`. The code is released under the MIT License (`LICENSE`).
+Please cite the preprint listed in `CITATION.cff` (https://doi.org/10.64898/2026.12.02.26369525). The code is released under the MIT License (`LICENSE`).
 Research reported here was supported by the National Institute on Aging of the National Institutes of Health
 under award number R01AG078281. The content is solely the responsibility of the authors and does not
 necessarily represent the official views of the National Institutes of Health. Claude (Anthropic) assisted with

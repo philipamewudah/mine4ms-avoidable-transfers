@@ -19,7 +19,8 @@ preferred-citation:
   title: "Narrative documentation, the Age-Friendly 4Ms, and potentially avoidable nursing home hospital transfers"
   year: 2026
   journal: "medRxiv"
-  notes: "Add the medRxiv DOI."
+  doi: "10.64898/2026.12.02.26369525"
+  url: "https://doi.org/10.64898/2026.12.02.26369525"
 authors:
   - family-names: Amewudah
     given-names: Philip
